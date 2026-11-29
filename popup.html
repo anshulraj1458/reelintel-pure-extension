@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ReelIntel Pure Extension</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <span class="brand-badge">✨ 100% Serverless</span>
+        <h1 class="brand-title">ReelIntel</h1>
+      </div>
+      <div class="header-actions">
+        <span class="status-pill status-ready" id="apiKeyStatusPill">Key Required</span>
+        <button class="btn btn-icon" id="toggleSettingsBtn" title="API Key Settings">⚙️</button>
+      </div>
+    </header>
+
+    <!-- API Key Settings Drawer -->
+    <div class="settings-drawer hidden" id="settingsDrawer">
+      <div class="settings-inner">
+        <label for="apiKeyInput" class="config-label">Google Gemini API Key (Free):</label>
+        <div class="input-wrap">
+          <input type="password" id="apiKeyInput" placeholder="AIzaSy...">
+          <button class="btn btn-primary" id="saveApiKeyBtn">Save</button>
+        </div>
+        <div class="settings-help">
+          <a href="https://aistudio.google.com/app/apikey" target="_blank" class="free-key-link">
+            👉 Get a free Gemini API key here
+          </a>
+          <span class="key-secured-note">Stored privately in your Chrome storage only.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs">
+      <button class="tab-btn active" id="tabExtractBtn">Extract</button>
+      <button class="tab-btn" id="tabHistoryBtn">History (<span id="historyCount">0</span>)</button>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- Extraction Section -->
+      <section class="panel active" id="panelExtract">
+        <form class="analyze-form" id="analyzeForm">
+          <div class="input-wrap">
+            <input 
+              type="url" 
+              id="urlInput" 
+              placeholder="Detecting active tab..." 
+              required
+            >
+            <button type="button" class="btn btn-secondary icon-btn" id="pasteBtn" title="Paste URL from Clipboard">
+              📋 Paste
+            </button>
+            <button type="button" class="btn btn-secondary icon-btn" id="currentTabBtn" title="Current Tab">
+              🔄 Tab
+            </button>
+          </div>
+          <div class="action-row">
+            <select id="langSelect" class="select-lang">
+              <option value="en" selected>English</option>
+              <option value="es">Español</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+              <option value="hi">Hindi</option>
+              <option value="auto">Auto</option>
+            </select>
+            <button type="submit" class="btn btn-primary flex-1" id="extractBtn">
+              Extract With Gemini AI
+            </button>
+          </div>
+        </form>
+
+        <!-- Progress Box -->
+        <div class="progress-box hidden" id="progressBox">
+          <div class="spinner"></div>
+          <div class="progress-details">
+            <span class="progress-step" id="progressStep">Reading page & calling Gemini Flash...</span>
+            <div class="progress-bar-wrap">
+              <div class="progress-bar-fill" id="progressFill"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Alert Notification -->
+        <div class="alert alert-error hidden" id="errorBox"></div>
+
+        <!-- Missing Key Hint -->
+        <div class="card alert-key-banner hidden" id="keyBanner">
+          <div class="key-banner-title">🔑 Gemini API Key Needed</div>
+          <p class="key-banner-desc">This extension runs 100% inside your browser with 0 servers. Enter your free Google Gemini API key to activate AI analysis.</p>
+          <button class="btn btn-secondary btn-tiny" id="openSettingsBannerBtn">Enter Free API Key</button>
+        </div>
+
+        <!-- Analysis Results Box -->
+        <div class="results-view hidden" id="resultsBox">
+          <div class="meta-card">
+            <div class="meta-header">
+              <span class="meta-author" id="resultAuthor">@creator</span>
+              <button class="btn btn-tiny" id="clearBtn">Clear</button>
+            </div>
+            <h2 class="result-title" id="resultTitle">Analysis Summary</h2>
+            <p class="meta-caption" id="resultSummary"></p>
+          </div>
+
+          <!-- Key Points -->
+          <div class="card hidden" id="keyPointsCard">
+            <div class="card-header">
+              <span class="card-title">📌 Key Takeaways</span>
+            </div>
+            <ul class="key-points-list" id="keyPointsList"></ul>
+          </div>
+
+          <!-- Prompts, Skills & Plugins -->
+          <div class="card hidden" id="toolkitCard">
+            <div class="card-header">
+              <span class="card-title">💡 Prompts, Skills & Plugins</span>
+              <span class="badge" id="toolkitCount">0</span>
+            </div>
+            <div class="toolkit-list" id="toolkitList"></div>
+          </div>
+
+          <!-- Exact Extracted Links -->
+          <div class="card hidden" id="linksCard">
+            <div class="card-header">
+              <span class="card-title">🔗 Exact Links & Repos</span>
+              <span class="badge" id="linksCount">0</span>
+            </div>
+            <div class="links-list" id="linksList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- History Section -->
+      <section class="panel hidden" id="panelHistory">
+        <div class="history-header">
+          <span>Local Browser History</span>
+          <button class="btn btn-tiny" id="clearHistoryBtn">Clear All</button>
+        </div>
+        <div class="history-list" id="historyList">
+          <div class="empty-state">No saved extractions yet.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="gemini-api.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
