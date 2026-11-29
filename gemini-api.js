@@ -77,7 +77,6 @@ Extract the intelligence accurately in JSON format with these exact keys:
 
 Return ONLY raw JSON without markdown code fences or backticks.`;
 
-    // Try primary model, fallback if needed
     const modelsToTry = [this.model, "gemini-1.5-flash", "gemini-2.0-flash"];
     let lastError = null;
 
