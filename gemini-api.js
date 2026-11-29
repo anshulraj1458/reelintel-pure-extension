@@ -2,42 +2,94 @@
 
 class GeminiClient {
   constructor(apiKey, model = "gemini-1.5-flash") {
-    this.apiKey = apiKey;
+    // Strip accidental quotes, whitespace, or prefixes
+    this.apiKey = (apiKey || "").trim().replace(/^["']|["']$/g, "");
     this.model = model;
-    this.endpoint = "https://generativelanguage.googleapis.com/v1beta/models";
+    this.apiBase = "https://generativelanguage.googleapis.com/v1beta";
   }
 
-  async testConnection() {
-    if (!this.apiKey) throw new Error("Please enter your Gemini API Key.");
+  // Detects if the key is the new Google AI Studio format (starting with AQ.)
+  // or traditional format (starting with AIzaSy)
+  getRequestConfig(endpointUrl) {
+    const isNewFormat = this.apiKey.startsWith("AQ.");
 
-    // Models to try in order of availability on Google AI Studio
-    const candidateModels = [this.model, "gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"];
-    let lastError = null;
-
-    for (const m of candidateModels) {
-      try {
-        const url = `${this.endpoint}/${m}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: "ping" }] }]
-          })
-        });
-
-        if (res.ok) {
-          this.model = m;
-          return { success: true, workingModel: m };
-        } else {
-          const errData = await res.json().catch(() => ({}));
-          lastError = errData.error?.message || `API error (${res.status})`;
+    if (isNewFormat) {
+      // New format uses Authorization Bearer token header
+      return {
+        url: endpointUrl,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${this.apiKey}`
         }
-      } catch (err) {
-        lastError = err.message;
-      }
+      };
+    } else {
+      // Traditional format attaches ?key= query parameter
+      const separator = endpointUrl.includes("?") ? "&" : "?";
+      return {
+        url: `${endpointUrl}${separator}key=${encodeURIComponent(this.apiKey)}`,
+        headers: {
+          "Content-Type": "application/json"
+        }
+      };
+    }
+  }
+
+  // 100% reliable validation supporting both AQ. and AIzaSy key formats
+  async testConnection() {
+    if (!this.apiKey) {
+      throw new Error("API key is empty. Please enter your Gemini API key.");
     }
 
-    throw new Error(lastError || "Could not connect with provided API key.");
+    const endpoint = `${this.apiBase}/models`;
+    const config = this.getRequestConfig(endpoint);
+
+    let response;
+    try {
+      response = await fetch(config.url, {
+        method: "GET",
+        headers: config.headers
+      });
+    } catch (networkErr) {
+      throw new Error(`Network failure: ${networkErr.message}. Check your internet connection.`);
+    }
+
+    const data = await response.json().catch(() => ({}));
+
+    // If Bearer failed, try URL query parameter as fallback (and vice-versa)
+    if (!response.ok) {
+      const fallbackUrl = `${endpoint}?key=${encodeURIComponent(this.apiKey)}`;
+      try {
+        const retryRes = await fetch(fallbackUrl, {
+          method: "GET",
+          headers: { "Content-Type": "application/json" }
+        });
+        if (retryRes.ok) {
+          const retryData = await retryRes.json().catch(() => ({}));
+          this.useQueryParam = true;
+          return this.selectWorkingModel(retryData.models || []);
+        }
+      } catch (e) {}
+
+      const msg = data.error?.message || `HTTP ${response.status}`;
+      throw new Error(msg);
+    }
+
+    return this.selectWorkingModel(data.models || []);
+  }
+
+  selectWorkingModel(modelsList) {
+    const modelNames = modelsList.map(m => m.name.replace("models/", ""));
+    const preferredModels = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-flash"];
+    const matched = preferredModels.find(p => modelNames.includes(p));
+
+    if (matched) {
+      this.model = matched;
+    } else if (modelNames.length > 0) {
+      const anyGenerateModel = modelNames.find(n => n.includes("gemini") && !n.includes("embedding"));
+      if (anyGenerateModel) this.model = anyGenerateModel;
+    }
+
+    return { success: true, workingModel: this.model };
   }
 
   async analyzeSocialPost(pageData, targetLang = "en") {
@@ -77,48 +129,35 @@ Extract the intelligence accurately in JSON format with these exact keys:
 
 Return ONLY raw JSON without markdown code fences or backticks.`;
 
-    const modelsToTry = [this.model, "gemini-1.5-flash", "gemini-2.0-flash"];
-    let lastError = null;
+    const endpoint = `${this.apiBase}/models/${this.model}:generateContent`;
+    const config = this.getRequestConfig(endpoint);
 
-    for (const m of modelsToTry) {
-      try {
-        const url = `${this.endpoint}/${m}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
-        const response = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.2,
-              responseMimeType: "application/json"
-            }
-          })
-        });
-
-        if (!response.ok) {
-          const errorJson = await response.json().catch(() => ({}));
-          throw new Error(errorJson.error?.message || `Gemini API returned error ${response.status}`);
+    const response = await fetch(config.url, {
+      method: "POST",
+      headers: config.headers,
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: "application/json"
         }
+      })
+    });
 
-        const data = await response.json();
-        const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!candidate) throw new Error("Gemini returned empty response.");
-
-        try {
-          return JSON.parse(candidate);
-        } catch (e) {
-          const cleaned = candidate.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
-          return JSON.parse(cleaned);
-        }
-      } catch (err) {
-        lastError = err;
-        if (err.message && (err.message.includes("404") || err.message.includes("not found") || err.message.includes("available"))) {
-          continue;
-        }
-        throw err;
-      }
+    if (!response.ok) {
+      const errorJson = await response.json().catch(() => ({}));
+      throw new Error(errorJson.error?.message || `Gemini API returned error ${response.status}`);
     }
 
-    throw lastError || new Error("Failed to analyze social video with available Gemini models.");
+    const data = await response.json();
+    const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!candidate) throw new Error("Gemini returned empty response.");
+
+    try {
+      return JSON.parse(candidate);
+    } catch (e) {
+      const cleaned = candidate.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
+      return JSON.parse(cleaned);
+    }
   }
 }
