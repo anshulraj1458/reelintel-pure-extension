@@ -1,7 +1,7 @@
 // gemini-api.js - Direct Browser-to-Gemini Flash API Client (Zero Server)
 
 class GeminiClient {
-  constructor(apiKey, model = "gemini-2.5-flash") {
+  constructor(apiKey, model = "gemini-1.5-flash") {
     this.apiKey = apiKey;
     this.model = model;
     this.endpoint = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -9,20 +9,35 @@ class GeminiClient {
 
   async testConnection() {
     if (!this.apiKey) throw new Error("Please enter your Gemini API Key.");
-    const url = `${this.endpoint}/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: "ping" }] }]
-      })
-    });
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error?.message || `API error (${res.status})`);
+    // Models to try in order of availability on Google AI Studio
+    const candidateModels = [this.model, "gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"];
+    let lastError = null;
+
+    for (const m of candidateModels) {
+      try {
+        const url = `${this.endpoint}/${m}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: "ping" }] }]
+          })
+        });
+
+        if (res.ok) {
+          this.model = m;
+          return { success: true, workingModel: m };
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          lastError = errData.error?.message || `API error (${res.status})`;
+        }
+      } catch (err) {
+        lastError = err.message;
+      }
     }
-    return true;
+
+    throw new Error(lastError || "Could not connect with provided API key.");
   }
 
   async analyzeSocialPost(pageData, targetLang = "en") {
@@ -62,36 +77,49 @@ Extract the intelligence accurately in JSON format with these exact keys:
 
 Return ONLY raw JSON without markdown code fences or backticks.`;
 
-    const url = `${this.endpoint}/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
-    
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: "application/json"
+    // Try primary model, fallback if needed
+    const modelsToTry = [this.model, "gemini-1.5-flash", "gemini-2.0-flash"];
+    let lastError = null;
+
+    for (const m of modelsToTry) {
+      try {
+        const url = `${this.endpoint}/${m}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: "application/json"
+            }
+          })
+        });
+
+        if (!response.ok) {
+          const errorJson = await response.json().catch(() => ({}));
+          throw new Error(errorJson.error?.message || `Gemini API returned error ${response.status}`);
         }
-      })
-    });
 
-    if (!response.ok) {
-      const errorJson = await response.json().catch(() => ({}));
-      throw new Error(errorJson.error?.message || `Gemini API returned error ${response.status}`);
+        const data = await response.json();
+        const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!candidate) throw new Error("Gemini returned empty response.");
+
+        try {
+          return JSON.parse(candidate);
+        } catch (e) {
+          const cleaned = candidate.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
+          return JSON.parse(cleaned);
+        }
+      } catch (err) {
+        lastError = err;
+        if (err.message && (err.message.includes("404") || err.message.includes("not found") || err.message.includes("available"))) {
+          continue;
+        }
+        throw err;
+      }
     }
 
-    const data = await response.json();
-    const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!candidate) throw new Error("Gemini returned empty response.");
-
-    try {
-      const parsed = JSON.parse(candidate);
-      return parsed;
-    } catch (e) {
-      // Fallback clean if fences were attached
-      const cleaned = candidate.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
-      return JSON.parse(cleaned);
-    }
+    throw lastError || new Error("Failed to analyze social video with available Gemini models.");
   }
 }
